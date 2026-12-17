@@ -1,0 +1,25 @@
+{
+  "name": "js-bot-framework",
+  "version": "1.0.0",
+  "description": "Zero-dependency Node.js bot router with HMAC webhook verification, command parsing, middleware, and rate limiting",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  },
+  "keywords": [
+    "bot",
+    "webhook",
+    "middleware",
+    "rate-limiter",
+    "nodejs"
+  ],
+  "author": "Valentinus Marvel",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "js-bot-framework": "src/cli.js"
+  }
+}

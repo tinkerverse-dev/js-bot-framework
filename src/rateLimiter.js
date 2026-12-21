@@ -6,6 +6,15 @@ export class TokenBucketLimiter {
    * @param {{ capacity?: number, refillPerSecond?: number, nowFn?: () => number }} [opts]
    */
   constructor({ capacity = 5, refillPerSecond = 1, nowFn = () => Date.now() } = {}) {
+    if (!Number.isFinite(capacity) || capacity <= 0) {
+      throw new RangeError("capacity must be a finite positive number");
+    }
+    if (!Number.isFinite(refillPerSecond) || refillPerSecond < 0) {
+      throw new RangeError("refillPerSecond must be a finite non-negative number");
+    }
+    if (typeof nowFn !== "function") {
+      throw new TypeError("nowFn must be a function");
+    }
     this.capacity = capacity;
     this.refillPerSecond = refillPerSecond;
     this.nowFn = nowFn;
@@ -18,6 +27,13 @@ export class TokenBucketLimiter {
    * @param {number} [cost=1]
    */
   consume(key, cost = 1) {
+    if (typeof key !== "string" || key.length === 0) {
+      throw new TypeError("Rate limit key must be a non-empty string");
+    }
+    if (!Number.isFinite(cost) || cost <= 0) {
+      throw new RangeError("Token cost must be a finite positive number");
+    }
+
     const now = this.nowFn();
     let bucket = this.buckets.get(key);
     if (!bucket) {
@@ -33,6 +49,18 @@ export class TokenBucketLimiter {
       bucket.tokens -= cost;
       return { allowed: true, remaining: Math.floor(bucket.tokens) };
     }
-    return { allowed: false, remaining: 0 };
+    return { allowed: false, remaining: Math.floor(bucket.tokens) };
+  }
+
+  /**
+   * Clear rate-limit state for one key or all keys when omitted.
+   * @param {string} [key]
+   */
+  reset(key) {
+    if (key === undefined) {
+      this.buckets.clear();
+    } else {
+      this.buckets.delete(key);
+    }
   }
 }

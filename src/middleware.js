@@ -7,7 +7,8 @@ export function composeMiddleware(stack) {
   if (!Array.isArray(stack)) {
     throw new TypeError("Middleware stack must be an array");
   }
-  for (const fn of stack) {
+  const frozen = [...stack];
+  for (const fn of frozen) {
     if (typeof fn !== "function") {
       throw new TypeError("Every middleware entry must be a function");
     }
@@ -20,7 +21,7 @@ export function composeMiddleware(stack) {
         throw new Error("next() called multiple times in middleware");
       }
       lastIndex = idx;
-      const fn = idx === stack.length ? finalHandler : stack[idx];
+      const fn = idx === frozen.length ? finalHandler : frozen[idx];
       if (!fn) {
         return;
       }

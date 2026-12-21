@@ -16,6 +16,12 @@ async function main() {
 
   const out = await bot.handleEvent({ senderId: "cli-user", text: input });
   console.log(JSON.stringify(out));
+  if (out.status >= 400) {
+    process.exitCode = 1;
+  }
 }
 
-main();
+main().catch((err) => {
+  console.error(`error: ${err.message}`);
+  process.exitCode = 1;
+});

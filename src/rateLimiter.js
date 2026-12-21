@@ -35,12 +35,15 @@ export class TokenBucketLimiter {
     }
 
     const now = this.nowFn();
+    if (!Number.isFinite(now)) {
+      throw new RangeError("Rate limiter clock must return a finite timestamp");
+    }
     let bucket = this.buckets.get(key);
     if (!bucket) {
       bucket = { tokens: this.capacity, updatedAt: now };
       this.buckets.set(key, bucket);
-    } else {
-      const elapsedSec = Math.max(0, (now - bucket.updatedAt) / 1000);
+    } else if (now > bucket.updatedAt) {
+      const elapsedSec = (now - bucket.updatedAt) / 1000;
       bucket.tokens = Math.min(this.capacity, bucket.tokens + elapsedSec * this.refillPerSecond);
       bucket.updatedAt = now;
     }

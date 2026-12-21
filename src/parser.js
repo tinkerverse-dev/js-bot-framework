@@ -109,7 +109,7 @@ export function parseCommand(text, prefix = "/") {
   }
   const command = tokens[0].toLowerCase();
   const args = [];
-  const flags = {};
+  const flags = Object.create(null);
   let endOfOptions = false;
 
   for (let i = 1; i < tokens.length; i += 1) {

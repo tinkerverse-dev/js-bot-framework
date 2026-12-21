@@ -132,9 +132,14 @@ export class BotEngine {
     }
 
     return http.createServer((req, res) => {
+      const rawUrl = req.url || "/";
+      if (!rawUrl.startsWith("/") || rawUrl.startsWith("//")) {
+        sendJson(res, 404, { error: "Not found" });
+        return;
+      }
       let pathname = "/";
       try {
-        pathname = new URL(req.url || "/", "http://localhost").pathname;
+        pathname = new URL(rawUrl, "http://localhost").pathname;
       } catch {
         sendJson(res, 400, { error: "Malformed request URL" });
         return;
@@ -146,6 +151,13 @@ export class BotEngine {
       }
       if (req.method !== "POST") {
         sendJson(res, 405, { error: "Method not allowed" }, { Allow: "POST" });
+        return;
+      }
+
+      const declaredLength = Number(req.headers["content-length"]);
+      if (Number.isFinite(declaredLength) && declaredLength > maxBodyBytes) {
+        sendJson(res, 413, { error: "Payload too large" }, { Connection: "close" });
+        req.resume();
         return;
       }
 

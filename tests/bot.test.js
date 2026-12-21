@@ -39,7 +39,10 @@ test("command parser handles quoted, escaped, empty-quoted, flags, and -- sentin
   const parsed = parseCommand('/deploy production --tag="v2.1.0" --replicas 3 --dry-run');
   assert.equal(parsed.command, "deploy");
   assert.deepEqual(parsed.args, ["production"]);
-  assert.deepEqual(parsed.flags, { tag: "v2.1.0", replicas: "3", "dry-run": true });
+  assert.equal(Object.getPrototypeOf(parsed.flags), null);
+  assert.equal(parsed.flags.toString, undefined);
+  assert.equal("toString" in parsed.flags, false);
+  assert.deepEqual({ ...parsed.flags }, { tag: "v2.1.0", replicas: "3", "dry-run": true });
   assert.equal(parseCommand("plain text"), null);
   assert.equal(parseCommand("/   "), null);
   assert.equal(parseCommand(123), null);
@@ -49,7 +52,8 @@ test("command parser handles quoted, escaped, empty-quoted, flags, and -- sentin
   const escaped = parseCommand('/say "hello \\"world\\" \\\\ ok" \'raw\\n\' "" two\\ words --offset -5 -- --literal-flag');
   assert.equal(escaped.command, "say");
   assert.deepEqual(escaped.args, ['hello "world" \\ ok', "raw\\n", "", "two words", "--literal-flag"]);
-  assert.deepEqual(escaped.flags, { offset: "-5" });
+  assert.equal(Object.getPrototypeOf(escaped.flags), null);
+  assert.deepEqual({ ...escaped.flags }, { offset: "-5" });
 
   // Custom prefix and empty flag name treated safely as positional
   const custom = parseCommand("!ALERT --=val", "!");
@@ -381,4 +385,103 @@ test("CLI dispatches sample command and prints JSON result", async () => {
   const parsed = JSON.parse(stdout.trim());
   assert.equal(parsed.status, 200);
   assert.deepEqual(parsed.replies, ["pong:mars:verbose=true"]);
+});
+
+test("rate limiter blocks backward-clock refill exploit and non-finite clocks", () => {
+  let now = 10000;
+  const lim = new TokenBucketLimiter({ capacity: 5, refillPerSecond: 1, nowFn: () => now });
+  assert.deepEqual(lim.consume("u1", 5), { allowed: true, remaining: 0 });
+  now = 5000; // Backward NTP jump must not rewind updatedAt
+  assert.deepEqual(lim.consume("u1", 1), { allowed: false, remaining: 0 });
+  now = 10001; // 1ms after drain must still be denied (no free 5-token refill)
+  assert.deepEqual(lim.consume("u1", 1), { allowed: false, remaining: 0 });
+  now = 11000; // Genuine 1s forward progress refills 1 token
+  assert.deepEqual(lim.consume("u1", 1), { allowed: true, remaining: 0 });
+
+  const badClock = new TokenBucketLimiter({ capacity: 2, refillPerSecond: 1, nowFn: () => Number.NaN });
+  assert.throws(() => badClock.consume("u1", 1), RangeError);
+});
+
+test("webhook server rejects protocol-relative URLs, chunked/declared oversize bodies, and handles split UTF-8 chunks", async () => {
+  const secret = "chunked-security-secret";
+  const bot = new BotEngine();
+  bot.command("echo", (ctx) => ctx.reply(ctx.command.args.join(" ")));
+  const server = bot.createWebhookServer({ secret, webhookPath: "/webhook", maxBodyBytes: 128 });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+
+  try {
+    // Protocol-relative URL //evil.com/webhook must return 404, not 200
+    const body = JSON.stringify({ senderId: "u1", text: "/echo hi" });
+    const protoRel = await rawHttpRequest(port, {
+      path: "//evil.com/webhook",
+      headers: { "Content-Type": "application/json", "x-bot-signature": signPayload(body, secret) },
+      body,
+    });
+    assert.equal(protoRel.status, 404);
+
+    // Chunked Transfer-Encoding streaming > maxBodyBytes across many small TCP frames returns 413
+    const chunkedOversize = await new Promise((resolve, reject) => {
+      const req = http.request(
+        {
+          host: "127.0.0.1",
+          port,
+          method: "POST",
+          path: "/webhook",
+          headers: { "Transfer-Encoding": "chunked", "Content-Type": "application/json" },
+        },
+        (res) => {
+          const bufs = [];
+          res.on("data", (c) => bufs.push(c));
+          res.on("end", () => resolve({ status: res.statusCode, text: Buffer.concat(bufs).toString("utf-8") }));
+        }
+      );
+      req.on("error", (err) => {
+        if (err.code === "EPIPE" || err.code === "ECONNRESET") {
+          return;
+        }
+        reject(err);
+      });
+      for (let i = 0; i < 16; i += 1) {
+        req.write("a".repeat(24));
+      }
+      req.end();
+    });
+    assert.equal(chunkedOversize.status, 413);
+
+    // Multi-byte UTF-8 JSON body split mid-codepoint across TCP chunks verifies HMAC and parses cleanly
+    const utf8Body = Buffer.from(JSON.stringify({ senderId: "u2", text: "/echo caf\u00e9" }), "utf-8");
+    const utf8Sig = signPayload(utf8Body, secret);
+    const splitRes = await new Promise((resolve, reject) => {
+      const req = http.request(
+        {
+          host: "127.0.0.1",
+          port,
+          method: "POST",
+          path: "/webhook",
+          headers: {
+            "Content-Type": "application/json",
+            "Content-Length": utf8Body.length,
+            "x-bot-signature": utf8Sig,
+          },
+        },
+        (res) => {
+          const bufs = [];
+          res.on("data", (c) => bufs.push(c));
+          res.on("end", () => resolve({ status: res.statusCode, text: Buffer.concat(bufs).toString("utf-8") }));
+        }
+      );
+      req.on("error", reject);
+      const splitAt = utf8Body.indexOf(0xc3) + 1;
+      req.write(utf8Body.subarray(0, splitAt));
+      setTimeout(() => {
+        req.write(utf8Body.subarray(splitAt));
+        req.end();
+      }, 10);
+    });
+    assert.equal(splitRes.status, 200);
+    assert.deepEqual(JSON.parse(splitRes.text).replies, ["caf\u00e9"]);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

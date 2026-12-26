@@ -1,5 +1,8 @@
 # js-bot-framework
 
+[![CI](https://github.com/tinkerverse-dev/js-bot-framework/actions/workflows/ci.yml/badge.svg)](https://github.com/tinkerverse-dev/js-bot-framework/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 A zero-dependency event and webhook bot framework written in Node.js ES modules using only standard `node:http` and `node:crypto`.
 
 Incoming HTTP webhooks or local events pass through bounded body reading, constant-time HMAC-SHA256 verification, per-sender token-bucket rate limiting, Koa-style composable async middleware, and a quoted/escaped slash-command parser. Signing secrets are supplied explicitly at server creation or via `BOT_WEBHOOK_SECRET`, never stored in code.
